@@ -1,0 +1,34 @@
+name: One-off Trio morning build
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  wait:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    environment: trio-once-0600
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the morning window
+        run: |
+          test "$(date -u +%F)" = "2026-12-22"
+          test "$(date -u +%H%M)" -lt 0800
+  trio:
+    needs: wait
+    permissions:
+      contents: write
+      actions: write
+    uses: ./.github/workflows/build_trio.yml
+    secrets: inherit
+  restore:
+    needs: [wait, trio]
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Restore manual disable and retire this one-off
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow disable build_trio.yml -R "$GITHUB_REPOSITORY"
+          gh workflow disable trio-once.yml -R "$GITHUB_REPOSITORY"
