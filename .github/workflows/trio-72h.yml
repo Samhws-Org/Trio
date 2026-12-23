@@ -1,0 +1,318 @@
+name: Trio 72-hour free Mac retries
+on: workflow_dispatch
+permissions:
+  actions: write
+  checks: read
+  contents: read
+concurrency:
+  group: trio-72h
+  cancel-in-progress: false
+jobs:
+  start:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.repository == 'Samhws-Org/Trio'
+    runs-on: ubuntu-latest
+    outputs:
+      epoch: ${{ steps.clock.outputs.epoch }}
+    steps:
+      - id: clock
+        run: echo "epoch=1797993517" >> "$GITHUB_OUTPUT"
+  block1:
+    needs: start
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: &result
+      last_id: ${{ steps.watch.outputs.last_id }}
+      retry: ${{ steps.watch.outputs.retry }}
+    env:
+      FIRST: 1
+      LAST_ID: ""
+    steps: &watch
+      - name: Request a free Mac every 30 minutes while unavailable
+        id: watch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          START: ${{ needs.start.outputs.epoch }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          api() { gh api -H 'X-GitHub-Api-Version: 2026-03-10' "$@"; }
+          log() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          previous="$LAST_ID"
+          for ((i=FIRST; i<FIRST+6; i++)); do
+            if (( i == 1 )); then
+              id=51230063900
+              while [[ $(api "$repo/actions/runs/51229998082" --jq .status) != completed ]]; do sleep 15; done
+            else
+              delay=$((START + (i-1)*1800 - $(date +%s)))
+              if ((delay > 0)); then sleep "$delay"; fi
+              if (( $(date +%s) >= START+259200 )); then log "Window closed"; exit 1; fi
+              [[ $(api "$repo/commits/main" --jq .sha) == "$GITHUB_SHA" ]]
+              [[ $(api repos/nightscout/Trio/commits/main --jq .sha) == 3491b2b12894cabc5701f9b036be00e25c685485 ]]
+              wf="$repo/actions/workflows/build_trio.yml"
+              [[ $(api "$wf/runs?per_page=5" --jq '[.workflow_runs[]|select(.status!="completed")]|length') == 0 ]]
+              [[ $(api "$wf/runs?per_page=1" --jq '.workflow_runs[0].id') == "$previous" ]]
+              if [[ $(api "$wf" --jq .state) == disabled_manually ]]; then
+                api -X PUT "$wf/enable"
+              fi
+              id=$(api "$wf/dispatches" -f ref=main --jq .workflow_run_id)
+              [[ "$id" =~ ^[0-9]+$ ]]
+            fi
+            log "Attempt $i of 144: https://github.com/$GITHUB_REPOSITORY/actions/runs/$id"
+            run="$repo/actions/runs/$id"
+            while true; do
+              state=$(api "$run" --jq '.conclusion // "pending"')
+              if [[ "$state" != pending ]]; then break; fi
+              sleep 30
+            done
+            if [[ "$state" == success ]]; then log "Build succeeded"; exit 0; fi
+            [[ "$state" == failure ]]
+            job=$(api "$run/jobs" --jq '.jobs[]|select(.name=="Build" and .runner_id==0 and .conclusion=="cancelled" and .labels==["xcode-27"])|.id')
+            [[ "$job" =~ ^[0-9]+$ ]]
+            api "$repo/check-runs/$job/annotations" --jq '.[].message' | grep -F 'was not acquired by Runner'
+            previous=$id
+            log "No Mac assigned for attempt $i."
+          done
+          if (( FIRST == 139 )); then log "All 144 attempts exhausted"; exit 1; fi
+          echo "last_id=$previous" >> "$GITHUB_OUTPUT"
+          echo "retry=true" >> "$GITHUB_OUTPUT"
+  block2:
+    needs: [start, block1]
+    if: needs.block1.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 7
+      LAST_ID: ${{ needs.block1.outputs.last_id }}
+    steps: *watch
+  block3:
+    needs: [start, block2]
+    if: needs.block2.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 13
+      LAST_ID: ${{ needs.block2.outputs.last_id }}
+    steps: *watch
+  block4:
+    needs: [start, block3]
+    if: needs.block3.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 19
+      LAST_ID: ${{ needs.block3.outputs.last_id }}
+    steps: *watch
+  block5:
+    needs: [start, block4]
+    if: needs.block4.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 25
+      LAST_ID: ${{ needs.block4.outputs.last_id }}
+    steps: *watch
+  block6:
+    needs: [start, block5]
+    if: needs.block5.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 31
+      LAST_ID: ${{ needs.block5.outputs.last_id }}
+    steps: *watch
+  block7:
+    needs: [start, block6]
+    if: needs.block6.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 37
+      LAST_ID: ${{ needs.block6.outputs.last_id }}
+    steps: *watch
+  block8:
+    needs: [start, block7]
+    if: needs.block7.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 43
+      LAST_ID: ${{ needs.block7.outputs.last_id }}
+    steps: *watch
+  block9:
+    needs: [start, block8]
+    if: needs.block8.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 49
+      LAST_ID: ${{ needs.block8.outputs.last_id }}
+    steps: *watch
+  block10:
+    needs: [start, block9]
+    if: needs.block9.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 55
+      LAST_ID: ${{ needs.block9.outputs.last_id }}
+    steps: *watch
+  block11:
+    needs: [start, block10]
+    if: needs.block10.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 61
+      LAST_ID: ${{ needs.block10.outputs.last_id }}
+    steps: *watch
+  block12:
+    needs: [start, block11]
+    if: needs.block11.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 67
+      LAST_ID: ${{ needs.block11.outputs.last_id }}
+    steps: *watch
+  block13:
+    needs: [start, block12]
+    if: needs.block12.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 73
+      LAST_ID: ${{ needs.block12.outputs.last_id }}
+    steps: *watch
+  block14:
+    needs: [start, block13]
+    if: needs.block13.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 79
+      LAST_ID: ${{ needs.block13.outputs.last_id }}
+    steps: *watch
+  block15:
+    needs: [start, block14]
+    if: needs.block14.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 85
+      LAST_ID: ${{ needs.block14.outputs.last_id }}
+    steps: *watch
+  block16:
+    needs: [start, block15]
+    if: needs.block15.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 91
+      LAST_ID: ${{ needs.block15.outputs.last_id }}
+    steps: *watch
+  block17:
+    needs: [start, block16]
+    if: needs.block16.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 97
+      LAST_ID: ${{ needs.block16.outputs.last_id }}
+    steps: *watch
+  block18:
+    needs: [start, block17]
+    if: needs.block17.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 103
+      LAST_ID: ${{ needs.block17.outputs.last_id }}
+    steps: *watch
+  block19:
+    needs: [start, block18]
+    if: needs.block18.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 109
+      LAST_ID: ${{ needs.block18.outputs.last_id }}
+    steps: *watch
+  block20:
+    needs: [start, block19]
+    if: needs.block19.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 115
+      LAST_ID: ${{ needs.block19.outputs.last_id }}
+    steps: *watch
+  block21:
+    needs: [start, block20]
+    if: needs.block20.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 121
+      LAST_ID: ${{ needs.block20.outputs.last_id }}
+    steps: *watch
+  block22:
+    needs: [start, block21]
+    if: needs.block21.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 127
+      LAST_ID: ${{ needs.block21.outputs.last_id }}
+    steps: *watch
+  block23:
+    needs: [start, block22]
+    if: needs.block22.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 133
+      LAST_ID: ${{ needs.block22.outputs.last_id }}
+    steps: *watch
+  block24:
+    needs: [start, block23]
+    if: needs.block23.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 139
+      LAST_ID: ${{ needs.block23.outputs.last_id }}
+    steps: *watch
+  restore:
+    needs: [start, block1, block2, block3, block4, block5, block6, block7, block8, block9, block10, block11, block12, block13, block14, block15, block16, block17, block18, block19, block20, block21, block22, block23, block24]
+    if: always() && needs.start.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restore disabled workflow settings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow disable build_trio.yml -R "$GITHUB_REPOSITORY"
+          gh workflow disable trio-72h.yml -R "$GITHUB_REPOSITORY"
