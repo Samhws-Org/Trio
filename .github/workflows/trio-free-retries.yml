@@ -1,0 +1,101 @@
+name: Trio free Mac retries
+on: workflow_dispatch
+permissions:
+  actions: write
+  checks: read
+  contents: read
+concurrency:
+  group: trio-free-retries
+  cancel-in-progress: false
+jobs:
+  start:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.repository == 'Samhws-Org/Trio'
+    runs-on: ubuntu-latest
+    outputs:
+      epoch: ${{ steps.clock.outputs.epoch }}
+    steps:
+      - id: clock
+        run: echo "epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
+  block1:
+    needs: start
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: &result
+      retry: ${{ steps.watch.outputs.retry }}
+    env:
+      FIRST: 1
+    steps: &watch
+      - name: Request a free Mac every 30 minutes while unavailable
+        id: watch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          START: ${{ needs.start.outputs.epoch }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          api() { gh api -H 'X-GitHub-Api-Version: 2026-03-10' "$@"; }
+          log() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          for ((i=FIRST; i<FIRST+6; i++)); do
+            delay=$((START + (i-1)*1800 - $(date +%s)))
+            if ((delay > 0)); then sleep "$delay"; fi
+            if (( $(date +%s) >= START+43200 )); then log "Window closed"; exit 1; fi
+            [[ $(api "$repo/commits/main" --jq .sha) == "$GITHUB_SHA" ]]
+            [[ $(api repos/nightscout/Trio/commits/main --jq .sha) == 3491b2b12894cabc5701f9b036be00e25c685485 ]]
+            wf="$repo/actions/workflows/build_trio.yml"
+            [[ $(api "$wf/runs?per_page=5" --jq '[.workflow_runs[]|select(.status!="completed")]|length') == 0 ]]
+            id=$(api "$wf/dispatches" -f ref=main --jq .workflow_run_id)
+            [[ "$id" =~ ^[0-9]+$ ]]
+            log "Attempt $i of 24: https://github.com/$GITHUB_REPOSITORY/actions/runs/$id"
+            run="$repo/actions/runs/$id"
+            while true; do
+              state=$(api "$run" --jq '.conclusion // "pending"')
+              if [[ "$state" != pending ]]; then break; fi
+              sleep 30
+            done
+            if [[ "$state" == success ]]; then log "Build succeeded"; exit 0; fi
+            [[ "$state" == failure ]]
+            job=$(api "$run/jobs" --jq '.jobs[]|select(.name=="Build" and .runner_id==0 and .conclusion=="cancelled" and .labels==["xcode-27"])|.id')
+            [[ "$job" =~ ^[0-9]+$ ]]
+            api "$repo/check-runs/$job/annotations" --jq '.[].message' | grep -F 'was not acquired by Runner'
+            log "No Mac assigned for attempt $i."
+          done
+          if (( FIRST == 19 )); then log "All 24 attempts exhausted"; exit 1; fi
+          echo "retry=true" >> "$GITHUB_OUTPUT"
+  block2:
+    needs: [start, block1]
+    if: needs.block1.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 7
+    steps: *watch
+  block3:
+    needs: [start, block2]
+    if: needs.block2.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 13
+    steps: *watch
+  block4:
+    needs: [start, block3]
+    if: needs.block3.outputs.retry == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs: *result
+    env:
+      FIRST: 19
+    steps: *watch
+  restore:
+    needs: [start, block1, block2, block3, block4]
+    if: always() && needs.start.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restore disabled workflow settings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow disable build_trio.yml -R "$GITHUB_REPOSITORY"
+          gh workflow disable trio-free-retries.yml -R "$GITHUB_REPOSITORY"
